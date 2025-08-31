@@ -9,14 +9,14 @@ import 'reflect-metadata';
 const COMMAND_META_KEY = 'custom:shell_commands';
 
 const ESCAPE_CHARACTER_MAP: Record<string, string> = {
-	n: '\n',
-	t: '\t',
-	r: '\r',
+	// n: '\n',
+	// t: '\t',
+	// r: '\r',
 	'\\': '\\',
-	"'": "'",
-	'"': '"',
-	b: '\b',
-	f: '\f'
+	// "\\'": "'",e
+	'"': '"'
+	// b: '\b',
+	// f: '\f'
 };
 
 const Command: MethodDecorator = (target, propertyKey, descriptor) => {
@@ -48,9 +48,14 @@ const resolveArgs = (...args: string[]) => {
 	let escapeNext = false;
 	for (let i = 0; i < input.length; i++) {
 		const char = input[i];
+		const escapeChar = ESCAPE_CHARACTER_MAP[char];
 
 		if (escapeNext) {
-			result += char;
+			if (escapeChar) {
+				result = `${result.slice(0, -1)}${escapeChar}`;
+			} else {
+				result += char;
+			}
 			escapeNext = false;
 		} else if (char === '"' && !insideDoubleQuote && !insideSingleQuote) {
 			insideDoubleQuote = true;
