@@ -1,5 +1,9 @@
 import { createInterface, type Interface } from 'readline';
 
+const VALID_COMMANDS: string[] = [];
+
+const EXIT_COMMANDS = ['exit 0'];
+
 export class Shell {
 	#rl: Interface;
 
@@ -16,7 +20,15 @@ export class Shell {
 
 	#question() {
 		this.#rl.question('$ ', (answer) => {
-			console.log(`${answer}: command not found`);
+			if (EXIT_COMMANDS.includes(answer)) {
+				this.#rl.close();
+
+				process.exit(0);
+			}
+
+			if (!VALID_COMMANDS.includes(answer)) {
+				console.log(`${answer}: command not found`);
+			}
 
 			this.#question();
 		});
