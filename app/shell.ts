@@ -1,28 +1,19 @@
 import { createInterface, type Interface } from 'readline';
 
-import { echo } from './commands';
-
-enum ShellCommand {
-	ECHO = 'echo'
-}
-
 const EXIT_COMMANDS = ['exit 0'];
 
 export class Shell {
-	#rl: Interface;
-
-	constructor() {
-		this.#rl = createInterface({
-			input: process.stdin,
-			output: process.stdout
-		});
-	}
+	#rl = createInterface({
+		input: process.stdin,
+		output: process.stdout
+	});
+	#commands: Record<string, (...args: string[]) => any> = {
+		echo: this.#echo,
+		type: this.#type,
+		exit: this.#exit
+	};
 
 	start() {
-		this.#question();
-	}
-
-	#question() {
 		this.#rl.question('$ ', (answer) => {
 			if (EXIT_COMMANDS.includes(answer)) {
 				this.#rl.close();
@@ -31,16 +22,37 @@ export class Shell {
 			}
 
 			const [command, ...args] = answer.split(' ');
-
-			switch (command) {
-				case ShellCommand.ECHO:
-					echo(args.join(' '));
-					break;
-				default:
-					console.log(`${answer}: command not found`);
+			const executor = this.#commands[command];
+			if (!executor) {
+				console.log(`${answer}: command not found`);
+			} else {
+				executor.call(this, ...args);
 			}
 
-			this.#question();
+			this.start();
 		});
+	}
+
+	get #validCommands() {
+		return Object.keys(this.#commands);
+	}
+
+	#echo(...args: string[]) {
+		console.log(args.join(' '));
+	}
+
+	#type(...args: string[]) {
+		const command = args.join(' ');
+		if (this.#validCommands.includes(command)) {
+			console.log(`${command} is a shell builtin`);
+		} else {
+			console.log(`${command}: not found`);
+		}
+	}
+
+	#exit() {
+		this.#rl.close();
+
+		process.exit(0);
 	}
 }
