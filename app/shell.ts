@@ -29,24 +29,28 @@ const getInternalExecutable = (input: string) => {
 };
 
 const resolveArgs = (...args: string[]) => {
-	const input = args.join(' ');
 	let result = '';
 
-	// handle with single quote
-	let currentSegment = '';
+	const input = args.join(' ');
 	let insideSingleQuote = false;
+	let insideDoubleQuote = false;
 	for (let i = 0; i < input.length; i++) {
 		const char = input[i];
 
-		if (char === "'" && !insideSingleQuote) {
+		if (char === '"' && !insideDoubleQuote && !insideSingleQuote) {
+			insideDoubleQuote = true;
+		} else if (char === '"' && insideDoubleQuote) {
+			insideDoubleQuote = false;
+		} else if (char === "'" && !insideSingleQuote && !insideDoubleQuote) {
 			insideSingleQuote = true;
-			if (currentSegment) {
-				result += currentSegment;
-				currentSegment = '';
-			}
 		} else if (char === "'" && insideSingleQuote) {
 			insideSingleQuote = false;
-		} else if (insideSingleQuote || char !== ' ' || result.at(-1) !== ' ') {
+		} else if (
+			insideDoubleQuote ||
+			insideSingleQuote ||
+			char !== ' ' ||
+			result.at(-1) !== ' '
+		) {
 			result += char;
 		}
 	}
