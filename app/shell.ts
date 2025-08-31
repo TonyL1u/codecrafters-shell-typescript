@@ -1,7 +1,7 @@
+import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-
-import { createInterface } from 'readline';
+import { createInterface } from 'node:readline';
 
 const EXIT_COMMANDS = ['exit 0'];
 
@@ -27,12 +27,33 @@ export class Shell {
 			const [command, ...args] = answer.split(' ');
 			const executor = this.#commands[command];
 			if (!executor) {
-				console.log(`${answer}: command not found`);
+				const isExecutable = this.#getInternalExecutable(command);
+
+				if (isExecutable) {
+					const result = execSync(answer, { encoding: 'utf-8' });
+					console.log(result.trim());
+				} else {
+					console.log(`${answer}: command not found`);
+				}
 			} else {
 				executor.call(this, ...args);
 			}
 
 			this.start();
+		});
+	}
+
+	#getInternalExecutable(command: string) {
+		return (process.env.PATH?.split(':') || []).find((dir) => {
+			const bin = path.resolve(dir, command);
+			let canExecute = true;
+			try {
+				fs.accessSync(bin, fs.constants.X_OK);
+			} catch (error) {
+				canExecute = false;
+			}
+
+			return canExecute && fs.existsSync(bin);
 		});
 	}
 
@@ -43,19 +64,7 @@ export class Shell {
 	#type(...args: string[]) {
 		const command = args.join(' ');
 		const isBuiltin = Object.keys(this.#commands).includes(command);
-		const isExecutable = (process.env.PATH?.split(':') || []).find(
-			(dir) => {
-				const bin = path.resolve(dir, command);
-				let canExecute = true;
-				try {
-					fs.accessSync(bin, fs.constants.X_OK);
-				} catch (error) {
-					canExecute = false;
-				}
-
-				return canExecute && fs.existsSync(bin);
-			}
-		);
+		const isExecutable = this.#getInternalExecutable(command);
 
 		if (isBuiltin) {
 			console.log(`${command} is a shell builtin`);
