@@ -1,4 +1,7 @@
-import { createInterface, type Interface } from 'readline';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+
+import { createInterface } from 'readline';
 
 const EXIT_COMMANDS = ['exit 0'];
 
@@ -33,18 +36,23 @@ export class Shell {
 		});
 	}
 
-	get #validCommands() {
-		return Object.keys(this.#commands);
-	}
-
 	#echo(...args: string[]) {
 		console.log(args.join(' '));
 	}
 
 	#type(...args: string[]) {
 		const command = args.join(' ');
-		if (this.#validCommands.includes(command)) {
+		const isBuiltin = Object.keys(this.#commands).includes(command);
+		const isExecutable = (process.env.PATH?.split(':') || [])
+			.sort()
+			.find((dir) => {
+				return fs.existsSync(path.resolve(dir, command));
+			});
+
+		if (isBuiltin) {
 			console.log(`${command} is a shell builtin`);
+		} else if (isExecutable) {
+			console.log(`${command} is ${isExecutable}/${command}`);
 		} else {
 			console.log(`${command}: not found`);
 		}
