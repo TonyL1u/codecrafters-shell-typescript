@@ -1,9 +1,5 @@
-import { createInterface } from 'readline';
+import { Shell } from './shell';
 
-const rl = createInterface({ input: process.stdin, output: process.stdout });
+const shell = new Shell();
 
-// Uncomment this block to pass the first stage
-rl.question('$ ', (answer) => {
-	console.log(`${answer}: command not found`);
-	rl.close();
-});
+shell.start();
