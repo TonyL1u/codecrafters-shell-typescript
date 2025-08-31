@@ -43,11 +43,19 @@ export class Shell {
 	#type(...args: string[]) {
 		const command = args.join(' ');
 		const isBuiltin = Object.keys(this.#commands).includes(command);
-		const isExecutable = (process.env.PATH?.split(':') || [])
-			.sort()
-			.find((dir) => {
-				return fs.existsSync(path.resolve(dir, command));
-			});
+		const isExecutable = (process.env.PATH?.split(':') || []).find(
+			(dir) => {
+				const bin = path.resolve(dir, command);
+				let canExecute = true;
+				try {
+					fs.accessSync(bin, fs.constants.X_OK);
+				} catch (error) {
+					canExecute = false;
+				}
+
+				return canExecute && fs.existsSync(bin);
+			}
+		);
 
 		if (isBuiltin) {
 			console.log(`${command} is a shell builtin`);
