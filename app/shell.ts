@@ -3,19 +3,24 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createInterface } from 'node:readline';
 
+import 'reflect-metadata';
+
+const COMMAND_META_KEY = 'custom:shell_commands';
+
 const EXIT_COMMANDS = ['exit 0'];
+
+const Command: MethodDecorator = (target, propertyKey, descriptor) => {
+	const commands = Reflect.getMetadata(COMMAND_META_KEY, target) || {};
+	commands[propertyKey] = descriptor.value;
+	Reflect.defineMetadata(COMMAND_META_KEY, commands, target);
+};
 
 export class Shell {
 	#rl = createInterface({
 		input: process.stdin,
 		output: process.stdout
 	});
-	#commands: Record<string, (...args: string[]) => any> = {
-		echo: this.#echo,
-		type: this.#type,
-		exit: this.#exit,
-		pwd: this.#pwd
-	};
+	#cwd = process.env.PWD;
 
 	start() {
 		this.#rl.question('$ ', (answer) => {
@@ -44,6 +49,13 @@ export class Shell {
 		});
 	}
 
+	get #commands() {
+		return Reflect.getMetadata(COMMAND_META_KEY, this) as Record<
+			string,
+			(...args: string[]) => any
+		>;
+	}
+
 	#getInternalExecutable(command: string) {
 		return (process.env.PATH?.split(':') || []).find((dir) => {
 			const bin = path.resolve(dir, command);
@@ -58,11 +70,13 @@ export class Shell {
 		});
 	}
 
-	#echo(...args: string[]) {
+	@Command
+	private echo(...args: string[]) {
 		console.log(args.join(' '));
 	}
 
-	#type(...args: string[]) {
+	@Command
+	private type(...args: string[]) {
 		const command = args.join(' ');
 		const isBuiltin = Object.keys(this.#commands).includes(command);
 		const isExecutable = this.#getInternalExecutable(command);
@@ -76,13 +90,27 @@ export class Shell {
 		}
 	}
 
-	#exit() {
+	@Command
+	private exit() {
 		this.#rl.close();
 
 		process.exit(0);
 	}
 
-	#pwd() {
-		console.log(process.env.PWD);
+	@Command
+	private pwd() {
+		console.log(this.#cwd);
+	}
+
+	@Command
+	private cd(...args: string[]) {
+		const target = args.join(' ');
+		if (path.isAbsolute(target)) {
+			if (fs.existsSync(target)) {
+				this.#cwd = target;
+			} else {
+				console.log(`cd: ${target}: No such file or directory`);
+			}
+		}
 	}
 }
