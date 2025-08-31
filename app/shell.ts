@@ -34,10 +34,14 @@ const resolveArgs = (...args: string[]) => {
 	const input = args.join(' ');
 	let insideSingleQuote = false;
 	let insideDoubleQuote = false;
+	let escapeNext = false;
 	for (let i = 0; i < input.length; i++) {
 		const char = input[i];
 
-		if (char === '"' && !insideDoubleQuote && !insideSingleQuote) {
+		if (escapeNext) {
+			result += char;
+			escapeNext = false;
+		} else if (char === '"' && !insideDoubleQuote && !insideSingleQuote) {
 			insideDoubleQuote = true;
 		} else if (char === '"' && insideDoubleQuote) {
 			insideDoubleQuote = false;
@@ -45,6 +49,8 @@ const resolveArgs = (...args: string[]) => {
 			insideSingleQuote = true;
 		} else if (char === "'" && insideSingleQuote) {
 			insideSingleQuote = false;
+		} else if (char === '\\' && !escapeNext) {
+			escapeNext = true;
 		} else if (
 			insideDoubleQuote ||
 			insideSingleQuote ||
