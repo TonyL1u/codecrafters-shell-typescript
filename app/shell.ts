@@ -14,6 +14,46 @@ const Command: MethodDecorator = (target, propertyKey, descriptor) => {
 	Reflect.defineMetadata(COMMAND_META_KEY, commands, target);
 };
 
+const getInternalExecutable = (input: string) => {
+	return (process.env.PATH?.split(':') || []).find((dir) => {
+		const bin = path.resolve(dir, input);
+		let canExecute = true;
+		try {
+			fs.accessSync(bin, fs.constants.X_OK);
+		} catch (error) {
+			canExecute = false;
+		}
+
+		return canExecute && fs.existsSync(bin);
+	});
+};
+
+const resolveArgs = (...args: string[]) => {
+	const input = args.join(' ');
+	let result = '';
+
+	// handle with single quote
+	let currentSegment = '';
+	let insideSingleQuote = false;
+	for (let i = 0; i < input.length; i++) {
+		const char = input[i];
+
+		if (char === "'" && !insideSingleQuote) {
+			insideSingleQuote = true;
+			if (currentSegment) {
+				result += currentSegment;
+				currentSegment = '';
+			}
+		} else if (char === "'" && insideSingleQuote) {
+			insideSingleQuote = false;
+		} else if (insideSingleQuote || char !== ' ' || result.at(-1) !== ' ') {
+			result += char;
+		}
+	}
+
+	return result;
+};
+
 export class Shell {
 	#rl = createInterface({
 		input: process.stdin,
@@ -23,10 +63,16 @@ export class Shell {
 
 	start() {
 		this.#rl.question('$ ', (answer) => {
+			if (answer === '') {
+				this.start();
+
+				return;
+			}
+
 			const [command, ...args] = answer.split(' ');
 			const executor = this.#commands[command];
 			if (!executor) {
-				const isExecutable = this.#getInternalExecutable(command);
+				const isExecutable = getInternalExecutable(command);
 
 				if (isExecutable) {
 					const result = execSync(answer, { encoding: 'utf-8' });
@@ -35,7 +81,7 @@ export class Shell {
 					console.log(`${answer}: command not found`);
 				}
 			} else {
-				executor.call(this, ...args);
+				executor.call(this, resolveArgs(...args));
 			}
 
 			this.start();
@@ -45,41 +91,26 @@ export class Shell {
 	get #commands() {
 		return Reflect.getMetadata(COMMAND_META_KEY, this) as Record<
 			string,
-			(...args: string[]) => any
+			(input: string) => any
 		>;
 	}
 
-	#getInternalExecutable(command: string) {
-		return (process.env.PATH?.split(':') || []).find((dir) => {
-			const bin = path.resolve(dir, command);
-			let canExecute = true;
-			try {
-				fs.accessSync(bin, fs.constants.X_OK);
-			} catch (error) {
-				canExecute = false;
-			}
-
-			return canExecute && fs.existsSync(bin);
-		});
+	@Command
+	private echo(input: string) {
+		console.log(input);
 	}
 
 	@Command
-	private echo(...args: string[]) {
-		console.log(args.join(' '));
-	}
-
-	@Command
-	private type(...args: string[]) {
-		const command = args.join(' ');
-		const isBuiltin = Object.keys(this.#commands).includes(command);
-		const isExecutable = this.#getInternalExecutable(command);
+	private type(input: string) {
+		const isBuiltin = Object.keys(this.#commands).includes(input);
+		const isExecutable = getInternalExecutable(input);
 
 		if (isBuiltin) {
-			console.log(`${command} is a shell builtin`);
+			console.log(`${input} is a shell builtin`);
 		} else if (isExecutable) {
-			console.log(`${command} is ${isExecutable}/${command}`);
+			console.log(`${input} is ${isExecutable}/${input}`);
 		} else {
-			console.log(`${command}: not found`);
+			console.log(`${input}: not found`);
 		}
 	}
 
@@ -96,20 +127,19 @@ export class Shell {
 	}
 
 	@Command
-	private cd(...args: string[]) {
-		const target = args.join(' ');
-		if (target === '~') {
+	private cd(input: string) {
+		if (input === '~') {
 			this.#cwd = os.homedir();
 
 			return;
-		} else if (path.isAbsolute(target)) {
-			if (fs.existsSync(target)) {
-				this.#cwd = target;
+		} else if (path.isAbsolute(input)) {
+			if (fs.existsSync(input)) {
+				this.#cwd = input;
 
 				return;
 			}
 		} else {
-			const realTarget = path.resolve(this.#cwd, target);
+			const realTarget = path.resolve(this.#cwd, input);
 			if (fs.existsSync(realTarget)) {
 				this.#cwd = realTarget;
 
@@ -117,6 +147,6 @@ export class Shell {
 			}
 		}
 
-		console.log(`cd: ${target}: No such file or directory`);
+		console.log(`cd: ${input}: No such file or directory`);
 	}
 }
