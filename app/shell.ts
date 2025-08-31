@@ -1,13 +1,12 @@
 import { execSync } from 'node:child_process';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { createInterface } from 'node:readline';
 
 import 'reflect-metadata';
 
 const COMMAND_META_KEY = 'custom:shell_commands';
-
-const EXIT_COMMANDS = ['exit 0'];
 
 const Command: MethodDecorator = (target, propertyKey, descriptor) => {
 	const commands = Reflect.getMetadata(COMMAND_META_KEY, target) || {};
@@ -20,16 +19,10 @@ export class Shell {
 		input: process.stdin,
 		output: process.stdout
 	});
-	#cwd = process.env.PWD;
+	#cwd = process.env.PWD!;
 
 	start() {
 		this.#rl.question('$ ', (answer) => {
-			if (EXIT_COMMANDS.includes(answer)) {
-				this.#rl.close();
-
-				process.exit(0);
-			}
-
 			const [command, ...args] = answer.split(' ');
 			const executor = this.#commands[command];
 			if (!executor) {
@@ -105,12 +98,25 @@ export class Shell {
 	@Command
 	private cd(...args: string[]) {
 		const target = args.join(' ');
-		if (path.isAbsolute(target)) {
+		if (target === '~') {
+			this.#cwd = os.homedir();
+
+			return;
+		} else if (path.isAbsolute(target)) {
 			if (fs.existsSync(target)) {
 				this.#cwd = target;
-			} else {
-				console.log(`cd: ${target}: No such file or directory`);
+
+				return;
+			}
+		} else {
+			const realTarget = path.resolve(this.#cwd, target);
+			if (fs.existsSync(realTarget)) {
+				this.#cwd = realTarget;
+
+				return;
 			}
 		}
+
+		console.log(`cd: ${target}: No such file or directory`);
 	}
 }
