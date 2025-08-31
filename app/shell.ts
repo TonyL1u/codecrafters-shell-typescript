@@ -1,6 +1,10 @@
 import { createInterface, type Interface } from 'readline';
 
-const VALID_COMMANDS: string[] = [];
+import { echo } from './commands';
+
+enum ShellCommand {
+	ECHO = 'echo'
+}
 
 const EXIT_COMMANDS = ['exit 0'];
 
@@ -26,8 +30,14 @@ export class Shell {
 				process.exit(0);
 			}
 
-			if (!VALID_COMMANDS.includes(answer)) {
-				console.log(`${answer}: command not found`);
+			const [command, ...args] = answer.split(' ');
+
+			switch (command) {
+				case ShellCommand.ECHO:
+					echo(args.join(' '));
+					break;
+				default:
+					console.log(`${answer}: command not found`);
 			}
 
 			this.#question();
