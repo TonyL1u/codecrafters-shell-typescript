@@ -13,7 +13,8 @@ export class Shell {
 	#commands: Record<string, (...args: string[]) => any> = {
 		echo: this.#echo,
 		type: this.#type,
-		exit: this.#exit
+		exit: this.#exit,
+		pwd: this.#pwd
 	};
 
 	start() {
@@ -79,5 +80,9 @@ export class Shell {
 		this.#rl.close();
 
 		process.exit(0);
+	}
+
+	#pwd() {
+		console.log(process.env.PWD);
 	}
 }
