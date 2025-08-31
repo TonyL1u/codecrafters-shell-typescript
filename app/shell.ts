@@ -8,6 +8,17 @@ import 'reflect-metadata';
 
 const COMMAND_META_KEY = 'custom:shell_commands';
 
+const ESCAPE_CHARACTER_MAP: Record<string, string> = {
+	n: '\n',
+	t: '\t',
+	r: '\r',
+	'\\': '\\',
+	"'": "'",
+	'"': '"',
+	b: '\b',
+	f: '\f'
+};
+
 const Command: MethodDecorator = (target, propertyKey, descriptor) => {
 	const commands = Reflect.getMetadata(COMMAND_META_KEY, target) || {};
 	commands[propertyKey] = descriptor.value;
@@ -50,6 +61,7 @@ const resolveArgs = (...args: string[]) => {
 		} else if (char === "'" && insideSingleQuote) {
 			insideSingleQuote = false;
 		} else if (char === '\\' && !escapeNext) {
+			if (insideDoubleQuote || insideSingleQuote) result += char;
 			escapeNext = true;
 		} else if (
 			insideDoubleQuote ||
