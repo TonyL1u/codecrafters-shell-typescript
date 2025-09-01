@@ -9,12 +9,13 @@ import 'reflect-metadata';
 const COMMAND_META_KEY = 'custom:shell_commands';
 
 const ESCAPE_CHARACTER_MAP: Record<string, string> = {
-	// n: '\n',
+	n: 'n',
 	// t: '\t',
 	// r: '\r',
 	'\\': '\\',
-	// "\\'": "'",e
-	'"': '"'
+	"'": "'",
+	'"': '"',
+	' ': ' '
 	// b: '\b',
 	// f: '\f'
 };
@@ -51,10 +52,10 @@ const resolveArgs = (...args: string[]) => {
 		const escapeChar = ESCAPE_CHARACTER_MAP[char];
 
 		if (escapeNext) {
-			if (escapeChar) {
-				result = `${result.slice(0, -1)}${escapeChar}`;
-			} else {
+			if (!escapeChar || insideSingleQuote) {
 				result += char;
+			} else {
+				result = `${result.slice(0, -1)}${escapeChar}`;
 			}
 			escapeNext = false;
 		} else if (char === '"' && !insideDoubleQuote && !insideSingleQuote) {
@@ -66,7 +67,7 @@ const resolveArgs = (...args: string[]) => {
 		} else if (char === "'" && insideSingleQuote) {
 			insideSingleQuote = false;
 		} else if (char === '\\' && !escapeNext) {
-			if (insideDoubleQuote || insideSingleQuote) result += char;
+			result += char;
 			escapeNext = true;
 		} else if (
 			insideDoubleQuote ||
