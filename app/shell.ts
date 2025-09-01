@@ -27,8 +27,21 @@ const Command: MethodDecorator = (target, propertyKey, descriptor) => {
 };
 
 const getInternalExecutable = (input: string) => {
+	const firstChar = input[0];
+	let name = input;
+	// handle quoted command name
+	if (firstChar === '"' || firstChar === "'") {
+		const [, matched] =
+			input.match(
+				new RegExp(`${firstChar}([^${firstChar}]*)${firstChar}\\s*`)
+			) || [];
+		name = matched;
+	} else {
+		[name] = input.split(' ');
+	}
+
 	return (process.env.PATH?.split(':') || []).find((dir) => {
-		const bin = path.resolve(dir, input);
+		const bin = path.resolve(dir, name);
 		let canExecute = true;
 		try {
 			fs.accessSync(bin, fs.constants.X_OK);
@@ -100,7 +113,7 @@ export class Shell {
 			const [command, ...args] = answer.split(' ');
 			const executor = this.#commands[command];
 			if (!executor) {
-				const isExecutable = getInternalExecutable(command);
+				const isExecutable = getInternalExecutable(answer);
 
 				if (isExecutable) {
 					const result = execSync(answer, { encoding: 'utf-8' });
