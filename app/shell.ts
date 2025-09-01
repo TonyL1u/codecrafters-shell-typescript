@@ -1,4 +1,4 @@
-import { execSync, exec } from 'node:child_process';
+import { exec } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -24,6 +24,43 @@ const Command: MethodDecorator = (target, propertyKey, descriptor) => {
 	const commands = Reflect.getMetadata(COMMAND_META_KEY, target) || {};
 	commands[propertyKey] = descriptor.value;
 	Reflect.defineMetadata(COMMAND_META_KEY, commands, target);
+};
+
+const Redirect = (
+	target: Object,
+	propertyKey: string,
+	descriptor: TypedPropertyDescriptor<(input?: string) => any>
+) => {
+	const originalMethod = descriptor.value;
+
+	descriptor.value = function (input?: string) {
+		const { result, redirectTunnels } = resolveRedirectSymbol(input || '');
+		const { stdout, stderr } = redirectTunnels;
+		[...stdout, ...stderr].forEach((source) => {
+			const isExist = fs.existsSync(source);
+			if (!isExist) {
+				fs.mkdirSync(path.dirname(source), { recursive: true });
+			}
+			fs.writeFileSync(source, '', { encoding: 'utf-8' });
+		});
+
+		try {
+			const output = originalMethod?.call(this, result || input);
+			if (!output) return;
+
+			if (stdout.length > 0) {
+				fs.writeFileSync(stdout.at(-1)!, output);
+			} else {
+				console.log(output);
+			}
+		} catch (error) {
+			if (stderr.length > 0) {
+				fs.writeFileSync(stderr.at(-1)!, `${error}`);
+			} else {
+				console.log(`${error}`);
+			}
+		}
+	};
 };
 
 const getInternalExecutable = (input: string) => {
@@ -53,10 +90,8 @@ const getInternalExecutable = (input: string) => {
 	});
 };
 
-const resolveArgs = (...args: string[]) => {
+const resolveArgs = (input: string) => {
 	let result = '';
-
-	const input = args.join(' ');
 	let insideSingleQuote = false;
 	let insideDoubleQuote = false;
 	let escapeNext = false;
@@ -95,6 +130,30 @@ const resolveArgs = (...args: string[]) => {
 	return result;
 };
 
+const resolveRedirectSymbol = (input: string) => {
+	let result = '';
+	const regex = /(2>|1>|>)[ ]*([^\s]+)/g;
+	const redirectTunnels = { stdout: [] as string[], stderr: [] as string[] };
+
+	let match;
+	let lastSegmentEndIndex = 0;
+	while ((match = regex.exec(input)) !== null) {
+		const { index } = match;
+		const [part, key, value] = match;
+		if (key === '2>') {
+			redirectTunnels.stderr.push(value);
+		}
+		if (key === '>' || key === '1>') {
+			redirectTunnels.stdout.push(value);
+		}
+
+		result += input.slice(lastSegmentEndIndex, index - 1);
+		lastSegmentEndIndex = part.length + index;
+	}
+
+	return { result, redirectTunnels };
+};
+
 export class Shell {
 	#rl = createInterface({
 		input: process.stdin,
@@ -113,21 +172,21 @@ export class Shell {
 			const [command, ...args] = answer.split(' ');
 			const executor = this.#commands[command];
 			if (!executor) {
-				const isExecutable = getInternalExecutable(answer);
-
-				if (isExecutable) {
-					try {
-						const stdout = execSync(answer, { encoding: 'utf-8' });
+				if (getInternalExecutable(answer)) {
+					exec(answer, { encoding: 'utf-8' }, (_, stdout, stderr) => {
 						stdout && console.log(stdout.trim());
-					} catch (error) {}
+						stderr && console.log(stderr.trim());
+						this.start();
+					});
 				} else {
 					console.log(`${answer}: command not found`);
+					this.start();
 				}
 			} else {
-				executor.call(this, resolveArgs(...args));
+				const input = args.join(' ');
+				executor.call(this, resolveArgs(input));
+				this.start();
 			}
-
-			this.start();
 		});
 	}
 
@@ -139,26 +198,23 @@ export class Shell {
 	}
 
 	@Command
-	private echo(input: string) {
-		const [content, stdout] = input.split(/1?>|>/);
-		if (stdout) {
-			fs.writeFileSync(stdout.trim(), content);
-		} else {
-			console.log(input);
-		}
+	@Redirect
+	private echo(input?: string) {
+		return input;
 	}
 
 	@Command
-	private type(input: string) {
-		const isBuiltin = Object.keys(this.#commands).includes(input);
-		const isExecutable = getInternalExecutable(input);
+	@Redirect
+	private type(input?: string) {
+		const isBuiltin = Object.keys(this.#commands).includes(input!);
+		const isExecutable = getInternalExecutable(input!);
 
 		if (isBuiltin) {
-			console.log(`${input} is a shell builtin`);
+			return `${input} is a shell builtin`;
 		} else if (isExecutable) {
-			console.log(`${input} is ${isExecutable}/${input}`);
+			return `${input} is ${isExecutable}/${input}`;
 		} else {
-			console.log(`${input}: not found`);
+			return `${input}: not found`;
 		}
 	}
 
@@ -170,13 +226,15 @@ export class Shell {
 	}
 
 	@Command
+	@Redirect
 	private pwd() {
-		console.log(this.#cwd);
+		return this.#cwd;
 	}
 
 	@Command
-	private cd(input: string) {
-		if (input === '~') {
+	@Redirect
+	private cd(input?: string) {
+		if (input === '~' || !input) {
 			this.#cwd = os.homedir();
 
 			return;
@@ -195,6 +253,6 @@ export class Shell {
 			}
 		}
 
-		console.log(`cd: ${input}: No such file or directory`);
+		throw `cd: ${input}: No such file or directory`;
 	}
 }
