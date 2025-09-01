@@ -1,4 +1,4 @@
-import { execSync } from 'node:child_process';
+import { execSync, exec } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -116,8 +116,10 @@ export class Shell {
 				const isExecutable = getInternalExecutable(answer);
 
 				if (isExecutable) {
-					const result = execSync(answer, { encoding: 'utf-8' });
-					console.log(result.trim());
+					try {
+						const stdout = execSync(answer, { encoding: 'utf-8' });
+						stdout && console.log(stdout.trim());
+					} catch (error) {}
 				} else {
 					console.log(`${answer}: command not found`);
 				}
@@ -138,7 +140,12 @@ export class Shell {
 
 	@Command
 	private echo(input: string) {
-		console.log(input);
+		const [content, stdout] = input.split(/1?>|>/);
+		if (stdout) {
+			fs.writeFileSync(stdout.trim(), content);
+		} else {
+			console.log(input);
+		}
 	}
 
 	@Command
