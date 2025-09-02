@@ -182,7 +182,14 @@ export class Shell {
 		input: process.stdin,
 		output: process.stdout,
 		completer: (line: string) => {
-			const hits = Object.keys(this.#commands)
+			const executables = (process.env.PATH?.split(':') || [])
+				.map((dir) => {
+					if (fs.existsSync(dir)) return fs.readdirSync(dir);
+
+					return [];
+				})
+				.flat();
+			const hits = [...executables, ...Object.keys(this.#commands)]
 				.filter((c) => c.startsWith(line))
 				.map((h) => `${h} `);
 
