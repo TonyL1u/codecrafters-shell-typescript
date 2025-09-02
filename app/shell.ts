@@ -186,7 +186,10 @@ export class Shell {
 				.filter((c) => c.startsWith(line))
 				.map((h) => `${h} `);
 
-			return [hits, line] as const;
+			if (hits.length > 0) return [hits, line] as const;
+
+			process.stdout.write('\x07');
+			return [[], line] as const;
 		}
 	});
 	#cwd = process.env.PWD!;
