@@ -1,196 +1,44 @@
-import { exec } from 'node:child_process';
+import { ChildProcess, exec, spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createInterface } from 'node:readline';
+import {
+	getInternalExecutable,
+	findLongestCommonPrefix,
+	resolveArgs
+} from './utils';
 
-import 'reflect-metadata';
+import { COMMAND_META_KEY, Command, Redirect } from './decorators';
 
-const COMMAND_META_KEY = 'custom:shell_commands';
+const handleInternalCommand = (input: string, cb: () => void) => {
+	const commands = input.split('|');
+	if (commands.length === 1) {
+		exec(input, { encoding: 'utf-8' }, (_, stdout, stderr) => {
+			stdout && console.log(stdout.trimEnd());
+			stderr && console.log(stderr.trimEnd());
+			cb();
+		});
+	} else {
+		let previous = new ChildProcess();
 
-const ESCAPE_CHARACTER_MAP: Record<string, string> = {
-	n: 'n',
-	// t: '\t',
-	// r: '\r',
-	'\\': '\\',
-	"'": "'",
-	'"': '"',
-	' ': ' '
-	// b: '\b',
-	// f: '\f'
-};
+		commands.forEach((command, index) => {
+			const [cmd, ...args] = command.trim().split(' ');
+			const current = spawn(cmd, args, {
+				stdio: ['pipe', 'pipe', 'pipe']
+			});
 
-const Command: MethodDecorator = (target, propertyKey, descriptor) => {
-	const commands = Reflect.getMetadata(COMMAND_META_KEY, target) || {};
-	commands[propertyKey] = descriptor.value;
-	Reflect.defineMetadata(COMMAND_META_KEY, commands, target);
-};
-
-const Redirect = (
-	target: Object,
-	propertyKey: string,
-	descriptor: TypedPropertyDescriptor<(input?: string) => any>
-) => {
-	const originalMethod = descriptor.value;
-
-	descriptor.value = function (input?: string) {
-		const { result, redirectTunnels } = resolveRedirectSymbol(input || '');
-		const { stdout, stderr } = redirectTunnels;
-		[...stdout, ...stderr].forEach(({ source, write }) => {
-			const isExist = fs.existsSync(source);
-			if (!isExist) {
-				fs.mkdirSync(path.dirname(source), { recursive: true });
+			if (index > 0) {
+				previous.stdout!.pipe(current.stdin);
 			}
-			if (write) {
-				fs.writeFileSync(source, '');
-			} else {
-				fs.appendFileSync(source, '');
-			}
+
+			previous = current;
 		});
 
-		try {
-			const output = originalMethod?.call(this, result || input);
-			if (!output) return;
-
-			if (stdout.length > 0) {
-				const { source, write } = stdout.at(-1)!;
-				if (write) {
-					fs.writeFileSync(source, `${output}\n`);
-				} else {
-					fs.appendFileSync(source, `${output}\n`);
-				}
-			} else {
-				console.log(output);
-			}
-		} catch (error) {
-			if (stderr.length > 0) {
-				const { source, write } = stderr.at(-1)!;
-				if (write) {
-					fs.writeFileSync(source, `${error}\n`);
-				} else {
-					fs.appendFileSync(source, `${error}\n`);
-				}
-			} else {
-				console.log(`${error}`);
-			}
-		}
-	};
-};
-
-const getInternalExecutable = (input: string) => {
-	const firstChar = input[0];
-	let name = input;
-	// handle quoted command name
-	if (firstChar === '"' || firstChar === "'") {
-		const [, matched] =
-			input.match(
-				new RegExp(`${firstChar}([^${firstChar}]*)${firstChar}\\s*`)
-			) || [];
-		name = matched;
-	} else {
-		[name] = input.split(' ');
+		previous.stdout?.pipe(process.stdout);
+		previous.stderr?.pipe(process.stderr);
+		previous.on('exit', cb);
 	}
-
-	return (process.env.PATH?.split(':') || []).find((dir) => {
-		const bin = path.resolve(dir, name);
-		let canExecute = true;
-		try {
-			fs.accessSync(bin, fs.constants.X_OK);
-		} catch (error) {
-			canExecute = false;
-		}
-
-		return canExecute && fs.existsSync(bin);
-	});
-};
-
-const findLongestCommonPrefix = (strArr: string[]) => {
-	let result = '';
-	// start loop from the shortest string
-	const length = Math.min(...strArr.map((str) => str.length));
-	for (let i = 0; i < length; i++) {
-		const charSet = new Set(strArr.map((str) => str[i]));
-		if (charSet.size === 1) {
-			result += [...charSet][0];
-		} else {
-			break;
-		}
-	}
-
-	return result;
-};
-
-const resolveArgs = (input: string) => {
-	let result = '';
-	let insideSingleQuote = false;
-	let insideDoubleQuote = false;
-	let escapeNext = false;
-	for (let i = 0; i < input.length; i++) {
-		const char = input[i];
-		const escapeChar = ESCAPE_CHARACTER_MAP[char];
-
-		if (escapeNext) {
-			if (!escapeChar || insideSingleQuote) {
-				result += char;
-			} else {
-				result = `${result.slice(0, -1)}${escapeChar}`;
-			}
-			escapeNext = false;
-		} else if (char === '"' && !insideDoubleQuote && !insideSingleQuote) {
-			insideDoubleQuote = true;
-		} else if (char === '"' && insideDoubleQuote) {
-			insideDoubleQuote = false;
-		} else if (char === "'" && !insideSingleQuote && !insideDoubleQuote) {
-			insideSingleQuote = true;
-		} else if (char === "'" && insideSingleQuote) {
-			insideSingleQuote = false;
-		} else if (char === '\\' && !escapeNext) {
-			result += char;
-			escapeNext = true;
-		} else if (
-			insideDoubleQuote ||
-			insideSingleQuote ||
-			char !== ' ' ||
-			result.at(-1) !== ' '
-		) {
-			result += char;
-		}
-	}
-
-	return result;
-};
-
-const resolveRedirectSymbol = (input: string) => {
-	let result = '';
-	const regex = /(2>>|1>>|>>|2>|1>|>)[ \t]*([^\s]+)/g;
-	const redirectTunnels = {
-		stdout: [],
-		stderr: []
-	} as Record<'stdout' | 'stderr', { source: string; write?: boolean }[]>;
-
-	let match;
-	let lastSegmentEndIndex = 0;
-	while ((match = regex.exec(input)) !== null) {
-		const { index } = match;
-		const [part, key, source] = match;
-		if (key === '2>') {
-			redirectTunnels.stderr.push({ source, write: true });
-		}
-		if (key === '2>>') {
-			redirectTunnels.stderr.push({ source });
-		}
-		if (key === '>' || key === '1>') {
-			redirectTunnels.stdout.push({ source, write: true });
-		}
-		if (key === '>>' || key === '1>>') {
-			redirectTunnels.stdout.push({ source });
-		}
-
-		result += input.slice(lastSegmentEndIndex, index - 1);
-		lastSegmentEndIndex = part.length + index;
-	}
-
-	return { result, redirectTunnels };
 };
 
 export class Shell {
@@ -257,11 +105,7 @@ export class Shell {
 			const executor = this.#commands[command];
 			if (!executor) {
 				if (getInternalExecutable(answer)) {
-					exec(answer, { encoding: 'utf-8' }, (_, stdout, stderr) => {
-						stdout && console.log(stdout.trim());
-						stderr && console.log(stderr.trim());
-						this.start();
-					});
+					handleInternalCommand(answer, () => this.start());
 				} else {
 					console.log(`${answer}: command not found`);
 					this.start();
