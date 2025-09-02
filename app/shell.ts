@@ -182,6 +182,9 @@ export class Shell {
 		input: process.stdin,
 		output: process.stdout,
 		completer: (line: string) => {
+			if (!line) return [];
+			this.#tabPressedCount++;
+
 			const executables = (process.env.PATH?.split(':') || [])
 				.map((dir) => {
 					if (fs.existsSync(dir)) return fs.readdirSync(dir);
@@ -189,17 +192,33 @@ export class Shell {
 					return [];
 				})
 				.flat();
-			const hits = [...executables, ...Object.keys(this.#commands)]
-				.filter((c) => c.startsWith(line))
-				.map((h) => `${h} `);
+			const hits = [
+				...new Set([...executables, ...Object.keys(this.#commands)])
+			].filter((cmd) => cmd.startsWith(line));
 
-			if (hits.length > 0) return [hits, line] as const;
-
-			process.stdout.write('\x07');
-			return [[], line] as const;
+			if (hits.length === 0) {
+				process.stdout.write('\x07');
+				this.#tabPressedCount = 0;
+				return [[], line] as const;
+			} else if (hits.length === 1) {
+				this.#tabPressedCount = 0;
+				return [[`${hits[0]} `], line] as const;
+			} else {
+				if (this.#tabPressedCount === 1) {
+					process.stdout.write('\x07');
+					return [[], line] as const;
+				}
+				if (this.#tabPressedCount === 2) {
+					console.log('\n' + hits.sort().join('  '));
+					process.stdout.write(`$ ${line}`);
+					this.#tabPressedCount = 0;
+					return [[], line] as const;
+				}
+			}
 		}
 	});
 	#cwd = process.env.PWD!;
+	#tabPressedCount = 0;
 
 	start() {
 		this.#rl.question('$ ', (answer) => {
