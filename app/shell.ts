@@ -180,7 +180,14 @@ const resolveRedirectSymbol = (input: string) => {
 export class Shell {
 	#rl = createInterface({
 		input: process.stdin,
-		output: process.stdout
+		output: process.stdout,
+		completer: (line: string) => {
+			const hits = Object.keys(this.#commands)
+				.filter((c) => c.startsWith(line))
+				.map((h) => `${h} `);
+
+			return [hits, line] as const;
+		}
 	});
 	#cwd = process.env.PWD!;
 
@@ -229,8 +236,10 @@ export class Shell {
 	@Command
 	@Redirect
 	private type(input?: string) {
-		const isBuiltin = Object.keys(this.#commands).includes(input!);
-		const isExecutable = getInternalExecutable(input!);
+		if (!input) return;
+
+		const isBuiltin = Object.keys(this.#commands).includes(input);
+		const isExecutable = getInternalExecutable(input);
 
 		if (isBuiltin) {
 			return `${input} is a shell builtin`;
