@@ -104,6 +104,22 @@ const getInternalExecutable = (input: string) => {
 	});
 };
 
+const findLongestCommonPrefix = (strArr: string[]) => {
+	let result = '';
+	// start loop from the shortest string
+	const length = Math.min(...strArr.map((str) => str.length));
+	for (let i = 0; i < length; i++) {
+		const charSet = new Set(strArr.map((str) => str[i]));
+		if (charSet.size === 1) {
+			result += [...charSet][0];
+		} else {
+			break;
+		}
+	}
+
+	return result;
+};
+
 const resolveArgs = (input: string) => {
 	let result = '';
 	let insideSingleQuote = false;
@@ -196,24 +212,33 @@ export class Shell {
 				...new Set([...executables, ...Object.keys(this.#commands)])
 			].filter((cmd) => cmd.startsWith(line));
 
-			if (hits.length === 0) {
-				process.stdout.write('\x07');
+			if (hits.length > 1) {
+				const nextCompletion = findLongestCommonPrefix(hits);
+				if (line === nextCompletion) {
+					if (this.#tabPressedCount === 1) {
+						process.stdout.write('\x07');
+						return [[], line] as const;
+					}
+
+					if (this.#tabPressedCount === 2) {
+						this.#tabPressedCount = 0;
+						console.log('\n' + hits.sort().join('  '));
+						process.stdout.write(`$ ${line}`);
+						return [[], line] as const;
+					}
+				}
+
 				this.#tabPressedCount = 0;
-				return [[], line] as const;
-			} else if (hits.length === 1) {
-				this.#tabPressedCount = 0;
-				return [[`${hits[0]} `], line] as const;
+				return [[nextCompletion], line] as const;
 			} else {
-				if (this.#tabPressedCount === 1) {
+				this.#tabPressedCount = 0;
+
+				if (hits.length === 0) {
 					process.stdout.write('\x07');
 					return [[], line] as const;
 				}
-				if (this.#tabPressedCount === 2) {
-					console.log('\n' + hits.sort().join('  '));
-					process.stdout.write(`$ ${line}`);
-					this.#tabPressedCount = 0;
-					return [[], line] as const;
-				}
+
+				if (hits.length === 1) return [[`${hits[0]} `], line] as const;
 			}
 		}
 	});
