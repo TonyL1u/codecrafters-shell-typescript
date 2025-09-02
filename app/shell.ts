@@ -36,12 +36,16 @@ const Redirect = (
 	descriptor.value = function (input?: string) {
 		const { result, redirectTunnels } = resolveRedirectSymbol(input || '');
 		const { stdout, stderr } = redirectTunnels;
-		[...stdout, ...stderr].forEach((source) => {
+		[...stdout, ...stderr].forEach(({ source, write }) => {
 			const isExist = fs.existsSync(source);
 			if (!isExist) {
 				fs.mkdirSync(path.dirname(source), { recursive: true });
 			}
-			fs.writeFileSync(source, '', { encoding: 'utf-8' });
+			if (write) {
+				fs.writeFileSync(source, '');
+			} else {
+				fs.appendFileSync(source, '');
+			}
 		});
 
 		try {
@@ -49,13 +53,23 @@ const Redirect = (
 			if (!output) return;
 
 			if (stdout.length > 0) {
-				fs.writeFileSync(stdout.at(-1)!, output);
+				const { source, write } = stdout.at(-1)!;
+				if (write) {
+					fs.writeFileSync(source, `${output}\n`);
+				} else {
+					fs.appendFileSync(source, `${output}\n`);
+				}
 			} else {
 				console.log(output);
 			}
 		} catch (error) {
 			if (stderr.length > 0) {
-				fs.writeFileSync(stderr.at(-1)!, `${error}`);
+				const { source, write } = stderr.at(-1)!;
+				if (write) {
+					fs.writeFileSync(source, `${error}\n`);
+				} else {
+					fs.appendFileSync(source, `${error}\n`);
+				}
 			} else {
 				console.log(`${error}`);
 			}
@@ -132,19 +146,28 @@ const resolveArgs = (input: string) => {
 
 const resolveRedirectSymbol = (input: string) => {
 	let result = '';
-	const regex = /(2>|1>|>)[ ]*([^\s]+)/g;
-	const redirectTunnels = { stdout: [] as string[], stderr: [] as string[] };
+	const regex = /(2>>|1>>|>>|2>|1>|>)[ \t]*([^\s]+)/g;
+	const redirectTunnels = {
+		stdout: [],
+		stderr: []
+	} as Record<'stdout' | 'stderr', { source: string; write?: boolean }[]>;
 
 	let match;
 	let lastSegmentEndIndex = 0;
 	while ((match = regex.exec(input)) !== null) {
 		const { index } = match;
-		const [part, key, value] = match;
+		const [part, key, source] = match;
 		if (key === '2>') {
-			redirectTunnels.stderr.push(value);
+			redirectTunnels.stderr.push({ source, write: true });
+		}
+		if (key === '2>>') {
+			redirectTunnels.stderr.push({ source });
 		}
 		if (key === '>' || key === '1>') {
-			redirectTunnels.stdout.push(value);
+			redirectTunnels.stdout.push({ source, write: true });
+		}
+		if (key === '>>' || key === '1>>') {
+			redirectTunnels.stdout.push({ source });
 		}
 
 		result += input.slice(lastSegmentEndIndex, index - 1);
