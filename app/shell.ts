@@ -12,36 +12,6 @@ import {
 	resolveArgs
 } from './utils';
 
-const handleInternalCommand = (input: string, cb: () => void) => {
-	const commands = input.split('|');
-	if (commands.length === 1) {
-		exec(input, { encoding: 'utf-8' }, (_, stdout, stderr) => {
-			stdout && console.log(stdout.trimEnd());
-			stderr && console.log(stderr.trimEnd());
-			cb();
-		});
-	} else {
-		let previous = new ChildProcess();
-
-		commands.forEach((command, index) => {
-			const [cmd, ...args] = command.trim().split(' ');
-			const current = spawn(cmd, args, {
-				stdio: ['pipe', 'pipe', 'pipe']
-			});
-
-			if (index > 0) {
-				previous.stdout!.pipe(current.stdin);
-			}
-
-			previous = current;
-		});
-
-		previous.stdout?.pipe(process.stdout);
-		previous.stderr?.pipe(process.stderr);
-		previous.on('exit', cb);
-	}
-};
-
 export class Shell {
 	#rl = createInterface({
 		input: process.stdin,
@@ -147,7 +117,7 @@ export class Shell {
 	#handlePipelineCommand(commands: string[]) {
 		let previous!: Duplex | ChildProcess;
 		for (let i = 0; i < commands.length; i++) {
-			const [cmd, ...args] = commands[i].trim().split(' ');
+			const [cmd, ...args] = resolveArgs(commands[i].trim()).split(' ');
 			let current!: Duplex | ChildProcess;
 			const executor = this.#commands[cmd];
 			if (!executor) {
@@ -155,9 +125,8 @@ export class Shell {
 					stdio: ['pipe', 'pipe', 'pipe']
 				}) as ChildProcess;
 			} else {
-				const input = resolveArgs(args.join(' '));
+				const input = args.join(' ');
 				const result = executor.call(this, input);
-				// without @Stream decorator
 				if (typeof result === 'string') {
 					console.log(result);
 					continue;
