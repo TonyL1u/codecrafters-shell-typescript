@@ -3,13 +3,14 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createInterface } from 'node:readline';
+import { Duplex } from 'node:stream';
+
+import { COMMAND_META_KEY, Command, Redirect, Stream } from './decorators';
 import {
 	getInternalExecutable,
 	findLongestCommonPrefix,
 	resolveArgs
 } from './utils';
-
-import { COMMAND_META_KEY, Command, Redirect } from './decorators';
 
 const handleInternalCommand = (input: string, cb: () => void) => {
 	const commands = input.split('|');
@@ -101,19 +102,11 @@ export class Shell {
 				return;
 			}
 
-			const [command, ...args] = answer.split(' ');
-			const executor = this.#commands[command];
-			if (!executor) {
-				if (getInternalExecutable(answer)) {
-					handleInternalCommand(answer, () => this.start());
-				} else {
-					console.log(`${answer}: command not found`);
-					this.start();
-				}
+			const commands = answer.split('|');
+			if (commands.length === 1) {
+				this.#handleSingleCommand(answer);
 			} else {
-				const input = args.join(' ');
-				executor.call(this, resolveArgs(input));
-				this.start();
+				this.#handlePipelineCommand(commands);
 			}
 		});
 	}
@@ -121,17 +114,104 @@ export class Shell {
 	get #commands() {
 		return Reflect.getMetadata(COMMAND_META_KEY, this) as Record<
 			string,
-			(input: string) => any
+			(...args: unknown[]) => any
 		>;
 	}
 
+	#handleSingleCommand(answer: string) {
+		const [command, ...args] = answer.split(' ');
+		const executor = this.#commands[command];
+		if (!executor) {
+			if (getInternalExecutable(answer)) {
+				exec(answer, { encoding: 'utf-8' }, (_, stdout, stderr) => {
+					stdout && console.log(stdout.trimEnd());
+					stderr && console.log(stderr.trimEnd());
+					this.start();
+				});
+			} else {
+				console.log(`${answer}: command not found`);
+				this.start();
+			}
+		} else {
+			const input = resolveArgs(args.join(' '));
+			const result = executor.call(this, input);
+			if (typeof result === 'string') {
+				console.log(result);
+			} else if (typeof result?.call === 'function') {
+				result.call(input);
+			}
+			this.start();
+		}
+	}
+
+	#handlePipelineCommand(commands: string[]) {
+		let previous!: Duplex | ChildProcess;
+		for (let i = 0; i < commands.length; i++) {
+			const [cmd, ...args] = commands[i].trim().split(' ');
+			let current!: Duplex | ChildProcess;
+			const executor = this.#commands[cmd];
+			if (!executor) {
+				current = spawn(cmd, args, {
+					stdio: ['pipe', 'pipe', 'pipe']
+				}) as ChildProcess;
+			} else {
+				const input = resolveArgs(args.join(' '));
+				const result = executor.call(this, input);
+				// without @Stream decorator
+				if (typeof result === 'string') {
+					console.log(result);
+					continue;
+				} else if (typeof result?.stream === 'function') {
+					current = result.stream(this) as Duplex;
+					if (i === 0) {
+						current.write(input);
+						current.end();
+					}
+				}
+			}
+
+			if (i > 0) {
+				if (previous instanceof ChildProcess) {
+					if (current instanceof ChildProcess) {
+						previous.stdout?.pipe(current.stdin!);
+					} else {
+						previous.stdout?.pipe(current);
+					}
+				} else {
+					if (current instanceof ChildProcess) {
+						previous.pipe(current.stdin!);
+					} else {
+						previous.pipe(current);
+					}
+				}
+			}
+
+			previous = current;
+		}
+
+		if (previous instanceof ChildProcess) {
+			previous.stdout?.pipe(process.stdout);
+		} else {
+			previous.pipe(process.stdout);
+		}
+
+		previous.on('exit', () => {
+			this.start();
+		});
+		previous.on('finish', () => {
+			this.start();
+		});
+	}
+
 	@Command
+	@Stream()
 	@Redirect
 	private echo(input?: string) {
 		return input;
 	}
 
 	@Command
+	@Stream()
 	@Redirect
 	private type(input?: string) {
 		if (!input) return;
