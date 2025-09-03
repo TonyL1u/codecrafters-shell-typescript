@@ -63,6 +63,7 @@ export class Shell {
 	});
 	#cwd = process.env.PWD!;
 	#tabPressedCount = 0;
+	#historyCommands: string[] = [];
 
 	start() {
 		this.#rl.question('$ ', (answer) => {
@@ -71,6 +72,8 @@ export class Shell {
 
 				return;
 			}
+
+			this.#historyCommands.push(answer);
 
 			const commands = answer.split('|');
 			if (commands.length === 1) {
@@ -233,5 +236,15 @@ export class Shell {
 		}
 
 		throw `cd: ${input}: No such file or directory`;
+	}
+
+	@Command
+	private history() {
+		return this.#historyCommands
+			.toReversed()
+			.map((cmd, index) => {
+				return `\t${index + 1} ${cmd}`;
+			})
+			.join('\n');
 	}
 }
