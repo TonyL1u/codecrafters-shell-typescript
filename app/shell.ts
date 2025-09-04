@@ -253,12 +253,20 @@ export class Shell {
 					this.#historyCommands.length - +limit
 				);
 			} else {
-				const [, file] = args;
-				this.#historyCommands.push(
-					...fs.readFileSync(file, 'utf-8').trim().split('\n')
-				);
-
-				return;
+				const [flag, file] = args;
+				switch (flag) {
+					case '-r':
+						this.#historyCommands.push(
+							...fs.readFileSync(file, 'utf-8').trim().split('\n')
+						);
+						return;
+					case '-w':
+						fs.writeFileSync(
+							file,
+							this.#historyCommands.join('\n') + '\n'
+						);
+						return;
+				}
 			}
 		}
 
