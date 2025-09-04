@@ -66,6 +66,18 @@ export class Shell {
 	#historyCommands: string[] = [];
 	#previousAppendHistoryIndex = 0;
 
+	constructor() {
+		if (process.env.HISTFILE) {
+			this.#historyCommands.push(
+				...fs
+					.readFileSync(process.env.HISTFILE, 'utf-8')
+					.trim()
+					.split('\n')
+					.filter(Boolean)
+			);
+		}
+	}
+
 	start() {
 		this.#rl.question('$ ', (answer) => {
 			if (answer === '') {
@@ -258,7 +270,11 @@ export class Shell {
 				switch (flag) {
 					case '-r':
 						this.#historyCommands.push(
-							...fs.readFileSync(file, 'utf-8').trim().split('\n')
+							...fs
+								.readFileSync(file, 'utf-8')
+								.trim()
+								.split('\n')
+								.filter(Boolean)
 						);
 						return;
 					case '-w':
