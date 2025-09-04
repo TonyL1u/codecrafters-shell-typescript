@@ -241,7 +241,6 @@ export class Shell {
 	@Command
 	private history() {
 		return this.#historyCommands
-			.toReversed()
 			.map((cmd, index) => {
 				return `\t${index + 1} ${cmd}`;
 			})
