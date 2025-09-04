@@ -239,11 +239,15 @@ export class Shell {
 	}
 
 	@Command
-	private history() {
-		return this.#historyCommands
-			.map((cmd, index) => {
-				return `\t${index + 1} ${cmd}`;
-			})
-			.join('\n');
+	private history(input?: string) {
+		const historyText = this.#historyCommands.map((cmd, index) => {
+			return `\t${index + 1} ${cmd}`;
+		});
+
+		return (
+			input
+				? historyText.slice(this.#historyCommands.length - +input)
+				: historyText
+		).join('\n');
 	}
 }
