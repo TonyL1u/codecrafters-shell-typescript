@@ -216,6 +216,12 @@ export class Shell {
 	@Command
 	private exit() {
 		this.#rl.close();
+		if (process.env.HISTFILE) {
+			fs.writeFileSync(
+				process.env.HISTFILE,
+				this.#historyCommands.join('\n') + '\n'
+			);
+		}
 
 		process.exit(0);
 	}
