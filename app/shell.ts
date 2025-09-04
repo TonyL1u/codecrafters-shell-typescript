@@ -64,6 +64,7 @@ export class Shell {
 	#cwd = process.env.PWD!;
 	#tabPressedCount = 0;
 	#historyCommands: string[] = [];
+	#previousAppendHistoryIndex = 0;
 
 	start() {
 		this.#rl.question('$ ', (answer) => {
@@ -265,6 +266,16 @@ export class Shell {
 							file,
 							this.#historyCommands.join('\n') + '\n'
 						);
+						return;
+					case '-a':
+						fs.appendFileSync(
+							file,
+							this.#historyCommands
+								.slice(this.#previousAppendHistoryIndex)
+								.join('\n') + '\n'
+						);
+						this.#previousAppendHistoryIndex =
+							this.#historyCommands.length;
 						return;
 				}
 			}

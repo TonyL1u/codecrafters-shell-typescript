@@ -1,0 +1,8 @@
+echo pear strawberry
+echo grape strawberry
+echo mango blueberry
+echo 1
+history -a h.txt
+echo 2
+echo 3
+history -a h.txt
