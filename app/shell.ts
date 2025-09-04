@@ -240,14 +240,28 @@ export class Shell {
 
 	@Command
 	private history(input?: string) {
-		const historyText = this.#historyCommands.map((cmd, index) => {
+		let allHistory = this.#historyCommands.map((cmd, index) => {
 			return `\t${index + 1} ${cmd}`;
 		});
 
-		return (
-			input
-				? historyText.slice(this.#historyCommands.length - +input)
-				: historyText
-		).join('\n');
+		if (input) {
+			const args = input.split(' ');
+			if (args.length === 1) {
+				const [limit] = args;
+
+				allHistory = allHistory.slice(
+					this.#historyCommands.length - +limit
+				);
+			} else {
+				const [, file] = args;
+				this.#historyCommands.push(
+					...fs.readFileSync(file, 'utf-8').trim().split('\n')
+				);
+
+				return;
+			}
+		}
+
+		return allHistory.join('\n');
 	}
 }
